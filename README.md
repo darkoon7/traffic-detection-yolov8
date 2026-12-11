@@ -10,6 +10,8 @@ Real-time vehicle detection with **YOLOv8** that adapts traffic-light timing to 
 
 <p align="center">
   <img src="docs/demo_detection.jpg" alt="Detection demo" width="600">
+  <br>
+  <sub>Demo: bus detected with pretrained YOLOv8s, with the smart traffic-light overlay (RED phase).</sub>
 </p>
 
 ## Highlights
