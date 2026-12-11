@@ -1,0 +1,11 @@
+# Single source of truth — must match label IDs in the downloaded dataset.
+path: C:/Users/user/Downloads/traffic_dataset
+train: train/images
+val: valid/images
+
+nc: 4
+names:
+  0: bicycle
+  1: bus
+  2: car
+  3: motorbike

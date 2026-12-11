@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Environment / secrets
+.env
+*.env
+!.env.example
+
+# Training & inference output (large) — keep only the final trained model
+runs/*
+!runs/train/
+runs/train/*
+!runs/train/traffic_model/
+runs/train/traffic_model/*
+!runs/train/traffic_model/weights/
+runs/train/traffic_model/weights/*
+!runs/train/traffic_model/weights/best.pt
+
+# Pretrained base weights (auto-downloaded by Ultralytics)
+yolov8s.pt
+
+# Backend runtime folders
+uploads/
+results/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
