@@ -4,54 +4,59 @@ System info and model info endpoints.
 
 from __future__ import annotations
 
-import platform
 import sys
 import time
-from pathlib import Path
 
 import torch
 from fastapi import APIRouter
 
-from config import DEVICE, MODEL_PATH
+from config import CUSTOM_MODEL_PATH, DEVICE, TRAFFIQ_MODEL_PATH
 from models.schemas import ModelInfoResponse, SystemInfoResponse
 from services.yolo_service import yolo_service
 
 router = APIRouter()
 _start_time = time.time()
 
-# Known metrics from training (Precision 93.15%, Recall 91.98%, mAP50 95.10%, mAP50-95 76.06%)
-# These are the actual metrics from the user's trained model.
-_KNOWN_PRECISION = 93.15
-_KNOWN_RECALL = 91.98
-_KNOWN_MAP50 = 95.10
-_KNOWN_MAP50_95 = 76.06
-_KNOWN_PARAMS = 11_127_132
-_KNOWN_GFLOPS = 28.4
+def _pct(metrics: dict, key: str) -> float | None:
+    value = metrics.get(key)
+    return round(float(value) * 100, 2) if value is not None else None
 
 
 @router.get("/model/info", response_model=ModelInfoResponse, tags=["Model"])
 async def get_model_info() -> ModelInfoResponse:
+    path = yolo_service.model_path
+    model_size_mb = round(path.stat().st_size / (1024 * 1024), 2) if path.exists() else 0.0
+    resolved = path.resolve()
+    model_type = (
+        "traffiq" if resolved == TRAFFIQ_MODEL_PATH.resolve()
+        else "custom" if resolved == CUSTOM_MODEL_PATH.resolve()
+        else "general"
+    )
+    is_custom = model_type != "general"
+    meta = yolo_service.metadata
+    metrics = meta.get("metrics", {}) if is_custom else {}
     classes = yolo_service.class_names
-    model_size_mb = 0.0
-    if MODEL_PATH.exists():
-        model_size_mb = round(MODEL_PATH.stat().st_size / (1024 * 1024), 2)
 
     return ModelInfoResponse(
-        name="YOLOv8 Traffic Detector",
-        framework="Ultralytics YOLOv8",
+        name={"traffiq": "TRAFFIQ multi-dataset model", "custom": "TRAFFIQ single-camera model"}.get(
+            model_type, f"YOLOv8 general ({path.name})"
+        ),
+        model_type=model_type,
+        framework="Ultralytics YOLO",
         backend="PyTorch",
-        classes=classes if classes else ["car", "bus", "truck", "motorcycle"],
-        num_classes=len(classes) if classes else 4,
-        model_path=str(MODEL_PATH),
+        classes=classes,
+        num_classes=len(classes),
+        model_path=str(path),
         model_size_mb=model_size_mb,
-        device=DEVICE,
-        precision=_KNOWN_PRECISION,
-        recall=_KNOWN_RECALL,
-        map50=_KNOWN_MAP50,
-        map50_95=_KNOWN_MAP50_95,
-        parameters=_KNOWN_PARAMS,
-        gflops=_KNOWN_GFLOPS,
+        device=yolo_service.device,
+        precision=_pct(metrics, "metrics/precision(B)"),
+        recall=_pct(metrics, "metrics/recall(B)"),
+        map50=_pct(metrics, "metrics/mAP50(B)"),
+        map50_95=_pct(metrics, "metrics/mAP50-95(B)"),
+        parameters=meta.get("parameters"),
+        gflops=meta.get("gflops"),
         status="READY" if yolo_service.is_loaded else "UNAVAILABLE",
+        load_error=yolo_service.load_error,
     )
 
 

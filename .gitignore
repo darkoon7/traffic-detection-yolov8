@@ -36,3 +36,15 @@ frontend/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Tests
+.pytest_cache/
+
+# Downloaded training data (train_more_data.py)
+datasets/
+tools/broken_packages.txt
+gpu_setup_log.txt
+train_log.txt
+
+# local pip copy used only by setup_gpu_and_train.bat
+tools/*.whl

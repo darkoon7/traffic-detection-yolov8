@@ -23,17 +23,19 @@ from services.yolo_service import yolo_service
 
 router = APIRouter()
 
-_fps_window: List[float] = []
-_t_prev: float = 0.0
+HISTORY_EVERY_N_FRAMES = 5
 
 
 @router.websocket("/ws/live")
 async def websocket_live(websocket: WebSocket) -> None:
     await websocket.accept()
 
-    global _fps_window, _t_prev
-    _fps_window = []
-    _t_prev = time.perf_counter()
+    # Per-connection state. These used to be module globals, so two open
+    # dashboards reset and mixed each other's FPS numbers.
+    fps_window: List[float] = []
+    t_prev = time.perf_counter()
+    frame_counter = 0
+    loop = asyncio.get_running_loop()
 
     try:
         while True:
@@ -74,10 +76,8 @@ async def websocket_live(websocket: WebSocket) -> None:
 
             # Inference (run in thread pool to avoid blocking event loop)
             try:
-                loop = asyncio.get_event_loop()
                 detections, annotated, inference_ms = await loop.run_in_executor(
-                    None,
-                    lambda: yolo_service.run_on_frame(frame, conf=conf, draw=True),
+                    None, yolo_service.run_on_frame, frame, conf, True
                 )
             except Exception as exc:
                 await websocket.send_json({"type": "error", "message": f"Inference error: {exc}"})
@@ -85,21 +85,24 @@ async def websocket_live(websocket: WebSocket) -> None:
 
             # FPS
             t_now = time.perf_counter()
-            dt = t_now - _t_prev
-            _t_prev = t_now
+            dt = t_now - t_prev
+            t_prev = t_now
             if dt > 0:
-                _fps_window.append(1.0 / dt)
-                if len(_fps_window) > 30:
-                    _fps_window.pop(0)
-            fps = round(sum(_fps_window) / len(_fps_window), 1) if _fps_window else 0.0
+                fps_window.append(1.0 / dt)
+                if len(fps_window) > 30:
+                    fps_window.pop(0)
+            fps = round(sum(fps_window) / len(fps_window), 1) if fps_window else 0.0
+            frame_counter += 1
 
             counts = yolo_service.aggregate_counts(detections)
-            total = sum(counts.values())
+            total = yolo_service.vehicle_total(counts)
             confidence = yolo_service.mean_confidence(detections)
             density = yolo_service.traffic_density(total)
 
-            # Record to history (every 5th frame to avoid flooding)
-            if len(_fps_window) % 5 == 0:
+            # Record to history every Nth frame to avoid flooding. (The old check
+            # used the FPS window length, which stays at 30 once full, so it
+            # ended up recording every single frame.)
+            if frame_counter % HISTORY_EVERY_N_FRAMES == 0:
                 history_service.record(
                     source="webcam",
                     counts=counts,
@@ -127,5 +130,5 @@ async def websocket_live(websocket: WebSocket) -> None:
 
     except WebSocketDisconnect:
         pass
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[TRAFFIQ] WebSocket closed after error: {exc!r}")

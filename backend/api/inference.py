@@ -6,14 +6,15 @@ Video streaming is handled via WebSocket in ws/live.py.
 
 from __future__ import annotations
 
-import asyncio
-import time
+import json
 import uuid
 from pathlib import Path
 
 import cv2
+import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 
 from config import (
     ALLOWED_IMAGE_EXT,
@@ -21,7 +22,6 @@ from config import (
     CONF_THRESHOLD,
     MAX_IMAGE_BYTES,
     MAX_VIDEO_BYTES,
-    RESULTS_DIR,
     UPLOAD_DIR,
 )
 from models.schemas import AnalyticsResponse, DetectionResponse, HistoryResponse
@@ -29,8 +29,6 @@ from services.history_service import history_service
 from services.traffic_service import intersection
 from services.video_service import process_video_frames
 from services.yolo_service import yolo_service
-
-import json
 
 router = APIRouter()
 
@@ -69,23 +67,21 @@ async def predict_image(
         raise HTTPException(413, "Image exceeds maximum allowed size")
 
     # Decode
-    import numpy as np
     arr = np.frombuffer(data, dtype=np.uint8)
-    import cv2 as cv
-    frame = cv.imdecode(arr, cv.IMREAD_COLOR)
+    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if frame is None:
         raise HTTPException(400, "Could not decode image file")
 
-    # Inference
+    # Inference (in a worker thread so the server keeps answering other requests)
     try:
-        detections, annotated, inference_ms = yolo_service.run_on_frame(
-            frame, conf=conf, draw=True
+        detections, annotated, inference_ms = await run_in_threadpool(
+            yolo_service.run_on_frame, frame, conf, True
         )
     except Exception as exc:
         raise HTTPException(500, f"Inference error: {exc}")
 
     counts = yolo_service.aggregate_counts(detections)
-    total = sum(counts.values())
+    total = yolo_service.vehicle_total(counts)
     confidence = yolo_service.mean_confidence(detections)
     density = yolo_service.traffic_density(total)
     annotated_b64 = yolo_service.frame_to_base64(annotated)

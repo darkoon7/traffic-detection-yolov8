@@ -40,6 +40,7 @@ export interface HealthResponse {
 
 export interface ModelInfoResponse {
   name: string;
+  model_type: 'traffiq' | 'general' | 'custom';
   framework: string;
   backend: string;
   classes: string[];
@@ -47,13 +48,14 @@ export interface ModelInfoResponse {
   model_path: string;
   model_size_mb: number;
   device: string;
-  precision: number;
-  recall: number;
-  map50: number;
-  map50_95: number;
-  parameters: number;
-  gflops: number;
+  precision: number | null;
+  recall: number | null;
+  map50: number | null;
+  map50_95: number | null;
+  parameters: number | null;
+  gflops: number | null;
   status: string;
+  load_error?: string | null;
 }
 
 export interface SystemInfoResponse {
@@ -78,6 +80,7 @@ export interface HistoryEntry {
   confidence: number;
   traffic_density: TrafficDensity;
   inference_ms: number;
+  fps?: number | null;
   timestamp: string;
 }
 
@@ -161,6 +164,8 @@ export interface WSVideoFrame extends WSDetectionMessage {
 }
 
 export type WSMessage = WSDetectionMessage | { type: 'error'; message: string } | { type: 'ping' };
+
+export type VideoStreamMessage = WSVideoFrame | { type: 'error'; message: string };
 
 // UI state
 export interface Toast {

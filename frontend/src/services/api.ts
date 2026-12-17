@@ -8,9 +8,10 @@ import type {
   ModelInfoResponse,
   SystemInfoResponse,
   TrafficControlResponse,
+  VideoStreamMessage,
 } from '../types';
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
+export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
 export const WS_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8000';
 
@@ -54,12 +55,10 @@ export const detectImage = (
 // ── Video inference (NDJSON streaming) ────────────────────
 export const streamVideoDetection = async (
   file: File,
-  conf = 0.25,
-  frameSkip = 2,
-  onFrame: (frame: Record<string, unknown>) => void,
-  onDone?: () => void,
-  signal?: AbortSignal
+  onFrame: (frame: VideoStreamMessage) => void,
+  options: { conf?: number; frameSkip?: number; signal?: AbortSignal } = {}
 ): Promise<void> => {
+  const { conf = 0.25, frameSkip = 2, signal } = options;
   const form = new FormData();
   form.append('file', file);
   form.append('conf', String(conf));
@@ -72,8 +71,7 @@ export const streamVideoDetection = async (
   });
 
   if (!resp.ok || !resp.body) {
-    const text = await resp.text();
-    throw new Error(`Video processing failed: ${text}`);
+    throw new Error(await errorText(resp));
   }
 
   const reader = resp.body.getReader();
@@ -90,14 +88,34 @@ export const streamVideoDetection = async (
       const trimmed = line.trim();
       if (!trimmed) continue;
       try {
-        const parsed = JSON.parse(trimmed);
-        onFrame(parsed);
+        onFrame(JSON.parse(trimmed) as VideoStreamMessage);
       } catch {
         // skip malformed line
       }
     }
   }
-  onDone?.();
+};
+
+const errorText = async (resp: Response): Promise<string> => {
+  try {
+    const body = await resp.json();
+    return typeof body.detail === 'string' ? body.detail : `Request failed (${resp.status})`;
+  } catch {
+    return `Request failed (${resp.status})`;
+  }
+};
+
+/** Turn an axios/fetch error into a short message for the user. */
+export const describeError = (err: unknown): string => {
+  if (axios.isAxiosError(err)) {
+    if (!err.response) return 'Cannot reach the backend. Is it running on ' + BASE_URL + '?';
+    const detail = (err.response.data as { detail?: unknown } | undefined)?.detail;
+    return typeof detail === 'string' ? detail : `Request failed (${err.response.status})`;
+  }
+  if (err instanceof Error) {
+    return err.message === 'Failed to fetch' ? 'Cannot reach the backend. Is it running on ' + BASE_URL + '?' : err.message;
+  }
+  return 'Something went wrong.';
 };
 
 // ── Analytics ──────────────────────────────────────────────

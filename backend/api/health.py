@@ -7,7 +7,7 @@ from fastapi import APIRouter
 
 from models.schemas import HealthResponse
 from services.yolo_service import yolo_service
-from config import DEVICE, MODEL_PATH
+from config import DEVICE
 
 router = APIRouter()
 
@@ -25,7 +25,7 @@ async def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok" if yolo_service.is_loaded else "degraded",
         model_loaded=yolo_service.is_loaded,
-        model_path=str(MODEL_PATH),
+        model_path=str(yolo_service.model_path),
         device=DEVICE,
         cuda_available=cuda_available,
         cuda_device_name=cuda_device_name,

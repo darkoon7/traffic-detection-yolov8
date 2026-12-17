@@ -5,7 +5,8 @@ Traffic signal decision logic based on detected vehicle density.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Callable
 
 
 def get_green_duration(vehicle_count: int) -> int:
@@ -30,32 +31,38 @@ class TrafficLightController:
     """
     Simple finite-state controller:
     GREEN (dynamic) -> YELLOW (fixed) -> RED (fixed) -> GREEN ...
+
+    The green duration is chosen when the green phase starts. While green, it can
+    be EXTENDED if traffic builds up, but never shortened, so one frame with a
+    missed detection can't cut the green phase short or make the timer jump.
     """
 
     yellow_duration: int = 3
     red_duration: int = 5
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
 
     def __post_init__(self) -> None:
         self.state = "GREEN"
-        self.state_start_time = time.time()
-        self.current_state_duration = 10
+        self.state_start_time = self.clock()
+        self.current_state_duration = get_green_duration(0)
 
     def update(self, vehicle_count: int) -> tuple[str, int]:
-        now = time.time()
+        now = self.clock()
 
         if self.state == "GREEN":
-            self.current_state_duration = get_green_duration(vehicle_count)
+            self.current_state_duration = max(
+                self.current_state_duration, get_green_duration(vehicle_count)
+            )
 
-        elapsed = int(now - self.state_start_time)
-        remaining = max(self.current_state_duration - elapsed, 0)
+        # Catch up through any phases that ended since the last call
+        # (e.g. the video stalled for a few seconds).
+        while now - self.state_start_time >= self.current_state_duration:
+            self._transition_state(vehicle_count, self.state_start_time + self.current_state_duration)
 
-        if elapsed >= self.current_state_duration:
-            self._transition_state()
-            remaining = self.current_state_duration
+        remaining = self.current_state_duration - (now - self.state_start_time)
+        return self.state, max(int(remaining + 0.999), 0)  # round up for display
 
-        return self.state, remaining
-
-    def _transition_state(self) -> None:
+    def _transition_state(self, vehicle_count: int, start_time: float) -> None:
         if self.state == "GREEN":
             self.state = "YELLOW"
             self.current_state_duration = self.yellow_duration
@@ -64,6 +71,5 @@ class TrafficLightController:
             self.current_state_duration = self.red_duration
         else:
             self.state = "GREEN"
-            # Will be refreshed in update() based on vehicle count.
-            self.current_state_duration = 10
-        self.state_start_time = time.time()
+            self.current_state_duration = get_green_duration(vehicle_count)
+        self.state_start_time = start_time

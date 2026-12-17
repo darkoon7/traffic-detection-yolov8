@@ -72,6 +72,7 @@ class IntersectionController:
         self._phase_duration = 20
         self._cycle_count = 0
         self._last_ai_decision = "Initializing traffic control..."
+        self._consecutive_greens = 1
 
         # Activate first phase
         self._activate_phase(0)
@@ -127,6 +128,10 @@ class IntersectionController:
             self._cycle_count += 1
             # Select next phase based on vehicle count
             next_phase = self._select_priority_phase()
+            if next_phase == self._current_phase_idx:
+                self._consecutive_greens += 1
+            else:
+                self._consecutive_greens = 1
             self._current_phase_idx = next_phase
             self._activate_phase(next_phase)
 
@@ -158,7 +163,7 @@ class IntersectionController:
         self._last_ai_decision = (
             f"{'/'.join(active_dirs)} corridor has priority ({total_vehicles} vehicles detected, "
             f"density: {max_density}). "
-            f"Green phase extended to {green_duration}s. "
+            f"Green time: {green_duration}s. "
             f"{'/'.join(inactive_dirs)} holding on RED."
         )
 
@@ -172,21 +177,31 @@ class IntersectionController:
             state.light_state = "RED"
             state.is_active = False
 
+    MAX_CONSECUTIVE_GREENS = 2
+
     def _select_priority_phase(self) -> int:
         """
         Choose which phase to activate next.
-        The phase with higher total vehicle count gets priority.
-        If equal, alternate.
-        """
-        counts = []
-        for phase in self.PHASES:
-            total = sum(self._states[d].vehicle_count for d in phase)
-            counts.append(total)
 
-        # Give priority to the phase with more vehicles, not just round-robin
-        if counts[0] >= counts[1]:
-            return 0
-        return 1
+        The phase with clearly more vehicles may keep priority, but at most
+        MAX_CONSECUTIVE_GREENS times in a row. Otherwise phases alternate.
+
+        The old rule (`counts[0] >= counts[1]` -> phase 0) gave NORTH/SOUTH
+        green forever: counts are split evenly, so ties always went to phase 0
+        and EAST/WEST never got a green light.
+        """
+        counts = [
+            sum(self._states[d].vehicle_count for d in phase) for phase in self.PHASES
+        ]
+        current = self._current_phase_idx
+        other = 1 - current
+
+        if (
+            counts[current] > counts[other]
+            and self._consecutive_greens < self.MAX_CONSECUTIVE_GREENS
+        ):
+            return current
+        return other
 
     # ──────────────────────────────────────────
     # Response builder

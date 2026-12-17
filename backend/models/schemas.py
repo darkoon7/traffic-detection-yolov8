@@ -4,7 +4,7 @@ Pydantic schemas for TRAFFIQ API.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -30,13 +30,13 @@ class Detection(BaseModel):
 class DetectionResponse(BaseModel):
     detections: List[Detection]
     counts: Dict[str, int]
-    total: int
+    total: int = Field(..., description="Motor vehicles (car, bus, truck, motorbike); bicycles excluded")
     confidence: float = Field(..., description="Mean confidence across all detections")
     inference_ms: float
     fps: Optional[float] = None
     traffic_density: str = Field(..., description="LOW | MODERATE | HIGH | CRITICAL")
     annotated_image: Optional[str] = Field(None, description="Base64-encoded annotated JPEG")
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 # ──────────────────────────────────────────────
@@ -50,7 +50,7 @@ class HealthResponse(BaseModel):
     device: str
     cuda_available: bool
     cuda_device_name: Optional[str] = None
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 # ──────────────────────────────────────────────
@@ -59,6 +59,7 @@ class HealthResponse(BaseModel):
 
 class ModelInfoResponse(BaseModel):
     name: str
+    model_type: str = Field(..., description="traffiq | general | custom")
     framework: str
     backend: str
     classes: List[str]
@@ -66,13 +67,16 @@ class ModelInfoResponse(BaseModel):
     model_path: str
     model_size_mb: float
     device: str
-    precision: float
-    recall: float
-    map50: float
-    map50_95: float
-    parameters: int
-    gflops: float
+    # Validation metrics stored in the checkpoint (percent). None for the
+    # pretrained general model, which has no project-specific validation.
+    precision: Optional[float] = None
+    recall: Optional[float] = None
+    map50: Optional[float] = None
+    map50_95: Optional[float] = None
+    parameters: Optional[int] = None
+    gflops: Optional[float] = None
     status: str
+    load_error: Optional[str] = None
 
 
 # ──────────────────────────────────────────────
@@ -105,6 +109,7 @@ class HistoryEntry(BaseModel):
     confidence: float
     traffic_density: str
     inference_ms: float
+    fps: Optional[float] = None
     timestamp: datetime
 
 
@@ -186,7 +191,7 @@ class TrafficControlResponse(BaseModel):
     active_phase: str  # e.g. "NORTH/SOUTH"
     ai_decision: str
     cycle_count: int
-    last_updated: datetime = Field(default_factory=datetime.utcnow)
+    last_updated: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 # ──────────────────────────────────────────────

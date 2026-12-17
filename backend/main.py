@@ -21,7 +21,7 @@ from ws.live import router as ws_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load model on startup, clean up on shutdown."""
-    print("[TRAFFIQ] Loading YOLOv8 model...")
+    print(f"[TRAFFIQ] Loading model: {yolo_service.model_path.name} (device: {yolo_service.device})")
     yolo_service.load()
     if yolo_service.is_loaded:
         print(f"[TRAFFIQ] Model loaded. Classes: {yolo_service.class_names}")

@@ -2,62 +2,77 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WSDetectionMessage, WSMessage } from '../types';
 import { WS_URL } from '../services/api';
 
-type Status = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
+export type SocketStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
-interface UseWebSocketReturn {
-  status: Status;
-  lastDetection: WSDetectionMessage | null;
-  sendFrame: (base64: string, conf?: number) => void;
-  connect: () => void;
-  disconnect: () => void;
-}
-
-export const useWebSocket = (): UseWebSocketReturn => {
+/**
+ * Live detection socket. Sends one frame at a time and waits for the answer
+ * before the next one (`busy`), so frames never pile up on a slow CPU.
+ */
+export const useWebSocket = () => {
   const wsRef = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<Status>('idle');
+  const busyRef = useRef(false);
+  const [status, setStatus] = useState<SocketStatus>('idle');
   const [lastDetection, setLastDetection] = useState<WSDetectionMessage | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    const current = wsRef.current;
+    if (current && (current.readyState === WebSocket.OPEN || current.readyState === WebSocket.CONNECTING)) return;
 
     setStatus('connecting');
+    setError(null);
     const ws = new WebSocket(`${WS_URL}/ws/live`);
     wsRef.current = ws;
+    busyRef.current = false;
 
     ws.onopen = () => setStatus('connected');
-
-    ws.onmessage = (e) => {
+    ws.onmessage = e => {
+      let msg: WSMessage;
       try {
-        const msg: WSMessage = JSON.parse(e.data);
-        if (msg.type === 'detection') {
-          setLastDetection(msg as WSDetectionMessage);
-        }
+        msg = JSON.parse(e.data);
       } catch {
-        // ignore parse errors
+        return;
+      }
+      if (msg.type === 'detection') {
+        busyRef.current = false;
+        setLastDetection(msg);
+      } else if (msg.type === 'error') {
+        busyRef.current = false;
+        setError(msg.message);
       }
     };
-
-    ws.onerror = () => setStatus('error');
+    ws.onerror = () => {
+      setStatus('error');
+      setError('Cannot connect to the live detection server.');
+    };
     ws.onclose = () => {
-      setStatus('disconnected');
-      wsRef.current = null;
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+        setStatus(s => (s === 'error' ? s : 'disconnected'));
+      }
+      busyRef.current = false;
     };
   }, []);
 
   const disconnect = useCallback(() => {
-    wsRef.current?.close();
+    const ws = wsRef.current;
     wsRef.current = null;
+    ws?.close();
+    busyRef.current = false;
     setStatus('idle');
     setLastDetection(null);
   }, []);
 
-  const sendFrame = useCallback((base64: string, conf = 0.25) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'frame', data: base64, conf }));
-    }
+  /** Returns false when the previous frame is still being processed. */
+  const sendFrame = useCallback((base64: string, conf = 0.25): boolean => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN || busyRef.current) return false;
+    busyRef.current = true;
+    ws.send(JSON.stringify({ type: 'frame', data: base64, conf }));
+    return true;
   }, []);
 
   useEffect(() => () => wsRef.current?.close(), []);
 
-  return { status, lastDetection, sendFrame, connect, disconnect };
+  return { status, lastDetection, error, sendFrame, connect, disconnect };
 };

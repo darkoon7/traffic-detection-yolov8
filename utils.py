@@ -20,15 +20,10 @@ TARGET_CLASSES = {"bicycle": 0, "bus": 1, "car": 2, "motorbike": 3, "motorcycle"
 
 
 def get_vehicle_class_ids(config: Dict) -> Tuple[int, ...]:
-    """Return class IDs used for traffic vehicle counting (exclude bicycle/person)."""
-    names = config.get("names", {})
-    if isinstance(names, dict):
-        name_map = {int(k): str(v).lower() for k, v in names.items()}
-    else:
-        name_map = {i: str(n).lower() for i, n in enumerate(names)}
+    """Return class IDs used for traffic vehicle counting (excludes bicycle)."""
+    from vehicles import motor_vehicle_ids
 
-    vehicle_names = {"car", "bus", "truck", "motorcycle", "motorbike", "van"}
-    return tuple(i for i, n in sorted(name_map.items()) if n in vehicle_names)
+    return motor_vehicle_ids(config.get("names", {}))
 
 
 def load_data_config(data_yaml_path: str | Path = "data.yaml") -> Dict:
@@ -54,8 +49,10 @@ def resolve_dataset_paths(config: Dict) -> Dict[str, Path]:
     val_images = dataset_root / config["val"]
 
     # YOLO convention: labels folder mirrors images folder.
-    train_labels = Path(str(train_images).replace("images", "labels"))
-    val_labels = Path(str(val_images).replace("images", "labels"))
+    # Only swap the LAST "images" component, so a parent folder that happens to be
+    # called "images" doesn't get renamed too.
+    train_labels = _images_to_labels_dir(train_images)
+    val_labels = _images_to_labels_dir(val_images)
 
     return {
         "root": dataset_root,
@@ -66,6 +63,15 @@ def resolve_dataset_paths(config: Dict) -> Dict[str, Path]:
     }
 
 
+def _images_to_labels_dir(images_dir: Path) -> Path:
+    parts = list(images_dir.parts)
+    for i in range(len(parts) - 1, -1, -1):
+        if parts[i] == "images":
+            parts[i] = "labels"
+            return Path(*parts)
+    return images_dir.parent / "labels"
+
+
 def ensure_yolo_dataset_structure(config: Dict) -> None:
     """
     Ensure dataset follows YOLO structure required by this project.
@@ -74,13 +80,21 @@ def ensure_yolo_dataset_structure(config: Dict) -> None:
     """
     paths = resolve_dataset_paths(config)
     root = paths["root"]
-    root.mkdir(parents=True, exist_ok=True)
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"Dataset folder not found: {root}\n"
+            "Download the dataset and set 'path' in data.yaml to its folder."
+        )
+
+    # Reorganize BEFORE creating the target folders: _reorganize_files_if_needed
+    # skips itself when the folders already exist, so creating them first meant
+    # it never ran.
+    _reorganize_files_if_needed(root)
 
     for split in ("train", "valid"):
         (root / split / "images").mkdir(parents=True, exist_ok=True)
         (root / split / "labels").mkdir(parents=True, exist_ok=True)
 
-    _reorganize_files_if_needed(root)
     _convert_non_yolo_annotations(root)
     _sync_labels_for_images(root)
     _sanitize_yolo_label_ids(root, config)
@@ -102,22 +116,27 @@ def _sanitize_yolo_label_ids(root: Path, config: Dict) -> None:
         if "labels" not in parts:
             continue
 
-        raw_lines = label_file.read_text(encoding="utf-8").splitlines()
+        original = label_file.read_text(encoding="utf-8")
         cleaned: List[str] = []
 
-        for line in raw_lines:
+        for line in original.splitlines():
             tokens = line.strip().split()
             if len(tokens) < 5:
                 continue
             try:
                 cls_id = int(float(tokens[0]))
+                [float(t) for t in tokens[1:]]
             except ValueError:
                 continue
             if cls_id not in valid_ids:
                 continue
-            cleaned.append(" ".join([str(cls_id)] + tokens[1:5]))
+            # Keep every coordinate. Cutting to tokens[1:5] turned segmentation
+            # polygons (x1 y1 x2 y2 ...) into wrong bounding boxes.
+            cleaned.append(" ".join([str(cls_id)] + tokens[1:]))
 
-        label_file.write_text("\n".join(cleaned), encoding="utf-8")
+        new_text = "\n".join(cleaned)
+        if new_text != original.strip():
+            label_file.write_text(new_text, encoding="utf-8")
 
 
 def _reorganize_files_if_needed(root: Path) -> None:
@@ -254,7 +273,7 @@ def _convert_coco_json_to_yolo_labels(json_path: Path, dataset_root: Path) -> No
 
     for image_id, image_info in images.items():
         file_name = image_info.get("file_name", "")
-        split = _infer_split_from_path(Path(file_name))
+        split = _infer_split_from_path(Path(file_name)) or _infer_split_from_path(json_path)
         if split is None:
             split = "train"
 
