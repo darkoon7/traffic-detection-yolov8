@@ -12,7 +12,13 @@ Real-time vehicle detection with **YOLOv8** that adapts traffic-light timing to 
 <p align="center">
   <img src="docs/demo_detection.jpg" alt="Detection demo" width="600">
   <br>
-  <sub>Demo: bus detected with pretrained YOLOv8s, with the smart traffic-light overlay.</sub>
+  <sub>Demo: the TRAFFIQ model finds 22 vehicles on a street it never saw in training, and the light gives a 30 s green.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/dashboard.jpg" alt="TRAFFIQ dashboard: detection stats, vehicles over time and the 4-way intersection" width="900">
+  <br>
+  <sub>The React dashboard, running the TRAFFIQ model on an RTX 5070.</sub>
 </p>
 
 ## Highlights
@@ -52,6 +58,11 @@ Trained on 10,575 images (COCO vehicle photos + VisDrone traffic footage) for 60
 
 The validation set includes many tiny vehicles filmed from drones, so absolute scores are lower than on a single-camera set; the comparison with the general model is the meaningful number. On `bus.jpg` both find the bus (TRAFFIQ 87%, general 92%).
 
+<p align="center">
+  <img src="docs/training_results.png" alt="TRAFFIQ training curves" width="49%">
+  <img src="docs/confusion_matrix.png" alt="TRAFFIQ normalized confusion matrix" width="49%">
+</p>
+
 ### About the custom model's scores
 
 The custom model was trained for 50 epochs (YOLOv8s, 640px, batch 16):
@@ -65,10 +76,6 @@ The custom model was trained for 50 epochs (YOLOv8s, 640px, batch 16):
 
 These numbers are **only valid for that one camera**. Every training and validation image came from the same fixed CCTV view, and augmented copies of the same frame were split across train and validation. On a different scene (for example `bus.jpg`) the custom model detects nothing, while the general model finds the bus at 92% confidence. To get a custom model that generalizes, retrain on several sources (see [Retraining](#retraining-properly)).
 
-<p align="center">
-  <img src="docs/training_results.png" alt="Training curves" width="49%">
-  <img src="docs/confusion_matrix.png" alt="Confusion matrix" width="49%">
-</p>
 
 ## Classes
 
